@@ -99,11 +99,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .dpad button.on{background:#3d4350;transform:scale(.92)}
 .dpad .u{grid-area:1/2}.dpad .l{grid-area:2/1}.dpad .r{grid-area:2/3}.dpad .d{grid-area:3/2}
 .dpad .hub{grid-area:2/2;z-index:1;margin:14px;border-radius:50%;background:#1d2027}
-.acts{display:flex;gap:14px;align-items:center;padding-right:2px}
-.acts button{width:72px;height:72px;border-radius:50%;border:0;color:#fff;font-size:28px;font-weight:800;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;transition:transform .05s}
+.acts{display:flex;gap:9px;align-items:center;padding-right:2px}
+.acts button{width:62px;height:62px;border-radius:50%;border:0;color:#fff;font-size:28px;font-weight:800;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;transition:transform .05s}
 .acts button small{font-size:11px;font-weight:600;margin-top:3px;opacity:.85}
-.acts .rot{background:#4a7fe6;box-shadow:0 5px 0 #2a4f9e;margin-top:34px}
-.acts .drop{background:var(--acc);box-shadow:0 5px 0 #a32a17;margin-bottom:34px}
+.acts .hold{background:#d9a21b;box-shadow:0 5px 0 #8f6a0c;margin-top:56px}
+.acts .rot{background:#4a7fe6;box-shadow:0 5px 0 #2a4f9e;margin-top:20px}
+.acts .drop{background:var(--acc);box-shadow:0 5px 0 #a32a17;margin-bottom:20px}
+.hd{width:50px;height:31px;background:#0d0f14;border-radius:6px;flex:none;position:relative}
+.hdw{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:10px;color:var(--mute);flex:none}
+.me .head{justify-content:flex-start}.me .head .who{flex:1}
 .acts button.on{transform:translateY(4px) scale(.95);box-shadow:0 1px 0 #0a0b0e;filter:brightness(1.15)}
 .keys{font-size:13px;color:var(--mute);text-align:center;margin:8px 0 0}
 .keys kbd{font:600 12px Rubik,sans-serif;background:var(--cab2);border:1px solid #3a3f4a;border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:#fff}
@@ -119,11 +123,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     <button class="d" data-a="down" aria-label="Turun pelan">↓</button>
   </div>
   <div class="acts">
+    <button class="hold" data-a="hold" aria-label="Simpan balok">⇄<small>Simpan</small></button>
     <button class="rot" data-a="cw" aria-label="Putar">↻<small>Putar</small></button>
     <button class="drop" data-a="drop" aria-label="Jatuhkan">⤓<small>Jatuh</small></button>
   </div>
 </div>
-<p class="keys"><kbd>←</kbd> <kbd>→</kbd> geser · <kbd>X</kbd> putar · <kbd>↑</kbd>/<kbd>Z</kbd> putar balik · <kbd>↓</kbd> turun · <kbd>Spasi</kbd> jatuhkan · <kbd>P</kbd> jeda</p>
+<p class="keys"><kbd>←</kbd> <kbd>→</kbd> geser · <kbd>X</kbd> putar · <kbd>↑</kbd>/<kbd>Z</kbd> putar balik · <kbd>↓</kbd> turun · <kbd>Spasi</kbd> jatuhkan · <kbd>C</kbd>/<kbd>Shift</kbd> simpan · <kbd>P</kbd> jeda</p>
 </div>
 
 <style>
@@ -401,6 +406,7 @@ const SFX={
   send:()=>noise(.3,.22,0,0,400,'bandpass',4000),
   hit:()=>{tone(110,.3,'sawtooth',.22,0,0,50);noise(.2,.15,0,0,300,'lowpass');},
   warn:()=>tone(330,.12,'square',.1,0,0,260),
+  hold:()=>{tone(520,.07,'triangle',.18,0,0,1040);tone(780,.09,'square',.05);},
   ko:()=>{tone(400,.25,'square',.1,0,0,120);noise(.2,.12,0,0,600,'bandpass',200);},
   beep:hi=>tone(hi?1320:660,hi?.3:.12,'square',.16),
   win:()=>{if(!AU.ctx)return;const t=AU.ctx.currentTime;[72,76,79,84,88].forEach((m,i)=>tone(mf(m),.3,'square',.14,t+i*.11));},
@@ -485,14 +491,23 @@ function collide(g,s,x,y){
 function board(el,ai,remote){
   const q=s=>el.querySelector(s);
   return{ai,remote,rnext:null,grid:mk(),idx:0,t:null,r:0,x:0,y:0,combo:-1,pending:0,lines:0,sent:0,maxc:-1,pieces:0,dead:false,fall:0,lockT:0,resets:0,aiT:0,plan:null,soft:false,
-    cv:q('.well canvas'),nx:q('.nx'),pop:q('.pop'),mt:q('.meter i'),st:q('.st'),side:el,well:q('.well'),koEl:q('.ko'),toast:q('.toast')};
+    hold:null,canHold:true,hd:q('.hd'),cv:q('.well canvas'),nx:q('.nx'),pop:q('.pop'),mt:q('.meter i'),st:q('.st'),side:el,well:q('.well'),koEl:q('.ko'),toast:q('.toast')};
 }
 const S=b=>ROT[b.t][b.r];
 const nextOf=b=>b.remote?b.rnext:pieceAt(b.idx);
 const owner=b=>list.find(p=>p.b===b);
 
-function spawn(b){
-  b.t=pieceAt(b.idx++);b.r=0;b.soft=false;
+function spawn(b){setPiece(b,pieceAt(b.idx++));b.canHold=true;}
+function doHold(b){
+  if(!b.canHold||!b.t||b.dead)return false;
+  const cur=b.t;
+  if(b.hold){const h=b.hold;b.hold=cur;setPiece(b,h);}
+  else{b.hold=cur;setPiece(b,pieceAt(b.idx++));}
+  b.canHold=false;
+  return true;
+}
+function setPiece(b,t){
+  b.t=t;b.r=0;b.soft=false;
   const s=S(b);b.x=Math.floor((W-s[0].length)/2);b.y=1;
   b.fall=0;b.lockT=0;b.resets=0;
   if(collide(b.grid,s,b.x,b.y)){
@@ -789,22 +804,24 @@ function draw(b,isMe){
     for(let r=0;r<s.length;r++)for(let c=0;c<s[r].length;c++)
       if(s[r][c]&&b.y+r>=2)block(x,(b.x+c)*cs,(b.y+r-2)*cs,cs,COL[b.t]);
   }
-  const n=b.nx;
+  mini(b.nx,b.t?nextOf(b):null,false);
+  if(b.hd)mini(b.hd,b.hold,!b.canHold);
+  b.mt.style.height=Math.min(100,b.pending*5)+'%';
+  b.side.classList.toggle('danger',b.pending>0);
+  b.st.innerHTML='<span>Baris <b>'+(b.lines|0)+'</b></span><span>Kirim <b>'+(b.sent|0)+'</b></span><span>Combo <b>'+Math.max(0,b.combo|0)+'</b></span>';
+}
+function mini(n,t,dim){
   if(n&&n.offsetWidth){
     fit(n);const nc=n.getContext('2d');
     nc.clearRect(0,0,n.width,n.height);
-    const t=nextOf(b);
-    if(b.t&&t&&ROT[t]){
+    if(t&&ROT[t]){
       const s=ROT[t][0],rows=s.filter(r=>r.some(v=>v));
       let minC=9,maxC=0;rows.forEach(r=>r.forEach((v,i)=>{if(v){minC=Math.min(minC,i);maxC=Math.max(maxC,i);}}));
       const cw=maxC-minC+1,ns=Math.min(n.width/(cw+1),n.height/(rows.length+1));
       const ox=(n.width-cw*ns)/2,oy=(n.height-rows.length*ns)/2;
-      rows.forEach((r,ri)=>r.forEach((v,ci)=>{if(v)block(nc,ox+(ci-minC)*ns,oy+ri*ns,ns,COL[t]);}));
+      rows.forEach((r,ri)=>r.forEach((v,ci)=>{if(v)block(nc,ox+(ci-minC)*ns,oy+ri*ns,ns,COL[t],dim);}));
     }
   }
-  b.mt.style.height=Math.min(100,b.pending*5)+'%';
-  b.side.classList.toggle('danger',b.pending>0);
-  b.st.innerHTML='<span>Baris <b>'+(b.lines|0)+'</b></span><span>Kirim <b>'+(b.sent|0)+'</b></span><span>Combo <b>'+Math.max(0,b.combo|0)+'</b></span>';
 }
 function fmt(ms){const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function frame(now){
@@ -833,7 +850,7 @@ function frame(now){
 
 /* ---------- susunan arena ---------- */
 function sideHTML(isMe){
-  return '<div class="head"><span class="who"><span class="nm"></span><small class="sub"></small></span><canvas class="nx"></canvas></div>'+
+  return '<div class="head">'+(isMe?'<span class="hdw"><canvas class="hd"></canvas>Simpan</span>':'')+'<span class="who"><span class="nm"></span><small class="sub"></small></span><canvas class="nx"></canvas></div>'+
     '<div class="wrap"><div class="meter" title="Serangan masuk"><i></i></div><div class="well"><canvas></canvas><div class="pop"></div><div class="ko" hidden></div>'+(isMe?'<div class="toast"></div>':'')+'</div></div><div class="st"></div>';
 }
 function buildArena(roster,mine){
@@ -1096,9 +1113,10 @@ function press(a){
   else if(a==='cw'){if(rt(b,1))SFX.rot();}
   else if(a==='ccw'){if(rt(b,-1))SFX.rot();}
   else if(a==='drop')hardDrop(b);
+  else if(a==='hold'){if(doHold(b)){SFX.hold();buzz(12);}else SFX.warn();}
 }
 function release(a){if(a in held)held[a]=0;}
-const KEYS={ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'ccw',x:'cw',X:'cw',z:'ccw',Z:'ccw',' ':'drop',p:'pause',P:'pause',Escape:'pause'};
+const KEYS={ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'ccw',x:'cw',X:'cw',z:'ccw',Z:'ccw',' ':'drop',c:'hold',C:'hold',Shift:'hold',p:'pause',P:'pause',Escape:'pause'};
 addEventListener('keydown',e=>{
   if(e.target&&/INPUT|SELECT/.test(e.target.tagName))return;
   const a=KEYS[e.key];if(!a)return;

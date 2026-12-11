@@ -199,7 +199,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
       <div class="lbl">Tingkat kesulitan komputer</div>
       <div class="lvls">
         <button class="lv" data-d="easy"><i class="dot"></i><div><b>Gampang</b><span>Komputer lambat dan sering salah taruh.</span></div></button>
-        <button class="lv" data-d="med"><i class="dot"></i><div><b>Medium</b><span>Komputer cukup cepat, sesekali keliru.</span></div></button>
+        <button class="lv" data-d="med"><i class="dot"></i><div><b>Medium</b><span>Kecepatan sedang, cukup sering salah taruh.</span></div></button>
         <button class="lv" data-d="hard"><i class="dot"></i><div><b>Challenging</b><span>Komputer cepat, melihat balok berikutnya, nyaris tanpa salah. Balok jatuh lebih cepat.</span></div></button>
       </div>
       <button class="go" id="goBtn">Mulai main</button>
@@ -275,7 +275,7 @@ const COMBO=[0,1,1,2,2,3,3,4,4,5];
 const comboB=c=>c<1?0:COMBO[Math.min(c,COMBO.length-1)];
 const LV={
   easy:{name:'Gampang',think:750,step:210,miss:.38,top:6,grav:1400,look:false},
-  med:{name:'Medium',think:300,step:95,miss:.12,top:3,grav:1150,look:false},
+  med:{name:'Medium',think:550,step:140,miss:.3,top:5,grav:1150,look:false},
   hard:{name:'Challenging',think:80,step:34,miss:0,top:1,grav:900,look:true}
 };
 const KICK=[[0,0],[-1,0],[1,0],[0,-1],[-2,0],[2,0],[0,1]];

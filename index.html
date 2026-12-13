@@ -183,6 +183,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .slots li small{display:block;font-weight:400;font-size:11px;color:var(--mute)}
 .chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px}
 .chk input{width:20px;height:20px;accent-color:var(--acc)}
+.mslots{display:grid;gap:6px;margin-top:8px}
+.ms{display:grid;grid-template-columns:96px minmax(0,1fr) auto 36px;gap:8px;align-items:center;background:var(--cab2);border-radius:10px;padding:6px 6px 6px 10px}
+.mt{font-weight:700;font-size:14px;line-height:1.15}.mt small{display:block;font-weight:400;font-size:11px;color:var(--mute)}
+.mnm{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mnm.on{color:#9dff6a}
+.mbtn{position:relative;min-height:40px;padding:0 12px;display:flex;align-items:center;border-radius:9px;background:#0d0f14;border:1px solid #3a3f4a;font-weight:600;font-size:13px;cursor:pointer}
+.mbtn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.mx{min-height:40px;border-radius:9px;border:1px solid #3a3f4a;background:transparent;color:var(--mute);font-size:18px}
 .filebtn{display:flex;align-items:center;justify-content:center;min-height:46px;margin-top:8px;border-radius:12px;border:1px dashed #3a3f4a;color:#fff;font-weight:600;font-size:14px;cursor:pointer;position:relative}
 .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .status{font-size:14px;color:#ffd6cf;min-height:21px;margin:10px 0 0;text-align:center}
@@ -234,7 +241,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
       <button data-mu="synth" aria-pressed="true">Bawaan</button>
       <button data-mu="ext" aria-pressed="false">Lagu sendiri</button>
     </div>
-    <label class="filebtn">Pilih file lagu (MP3)<input type="file" id="musFile" accept="audio/*"></label>
+    <div class="mslots">
+      <div class="ms"><span class="mt">Normal<small>awal permainan</small></span><span class="mnm" id="mn0">Belum dipilih</span><label class="mbtn">Pilih<input type="file" accept="audio/*" data-slot="0"></label><button class="mx" data-clr="0" aria-label="Hapus lagu Normal">×</button></div>
+      <div class="ms"><span class="mt">Tegang<small>tumpukan tinggi / level 4+</small></span><span class="mnm" id="mn1">Belum dipilih</span><label class="mbtn">Pilih<input type="file" accept="audio/*" data-slot="1"></label><button class="mx" data-clr="1" aria-label="Hapus lagu Tegang">×</button></div>
+      <div class="ms"><span class="mt">Final<small>sisa 2 pemain / hampir kalah</small></span><span class="mnm" id="mn2">Belum dipilih</span><label class="mbtn">Pilih<input type="file" accept="audio/*" data-slot="2"></label><button class="mx" data-clr="2" aria-label="Hapus lagu Final">×</button></div>
+    </div>
     <div class="rec" id="musInfo"></div>
     <details class="rules">
       <summary>Aturan serangan</summary>
@@ -286,6 +297,18 @@ const LV={
 const KICK=[[0,0],[-1,0],[1,0],[0,-1],[-2,0],[2,0],[0,1]];
 const PEER_PREFIX='duelbalok-v2-';
 const PEERJS_URL='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+/* Server TURN (opsional): isi kalau koneksi antar jaringan seluler sering gagal.
+   Daftar gratis di expressturn.com atau metered.ca, lalu tempel data akunnya di sini, contoh:
+   {urls:'turn:relay1.expressturn.com:3478',username:'USERNAME_KAMU',credential:'PASSWORD_KAMU'} */
+const TURN_SERVERS=[];
+const PEER_OPTS={debug:0,config:{iceServers:[
+  {urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},
+  {urls:'stun:stun.cloudflare.com:3478'},
+  {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'},
+  ...TURN_SERVERS
+]}};
+const FAIL_TIP='Tidak bisa tersambung ke host. Biasanya karena jaringan seluler/WiFi memblokir koneksi langsung. Coba: semua HP pakai WiFi yang sama, atau satu HP jadi hotspot untuk yang lain.';
+let joinTimer=0;
 let diff='med',nOpp=1,rec={},sndMode=2,myName='';
 try{
   diff=localStorage.getItem('db-diff')||'med';nOpp=+(localStorage.getItem('db-nopp')||1);
@@ -335,40 +358,109 @@ function audioInit(){
   if(c.state!=='running')c.resume().catch(()=>{});
   applyVol();
 }
-/* ---------- lagu sendiri (file MP3) ---------- */
-const EXT={el:null,ok:false,name:'',node:null,gain:null,unlocked:false};
-let musPref='synth';
+/* ---------- lagu sendiri: 3 slot (Normal / Tegang / Final), disimpan di HP ini ---------- */
+const TR=[0,1,2].map(()=>({el:null,ok:false,name:'',node:null,gain:null,url:''}));
+let musPref='synth',extUnlocked=false,curTrack=-1,curStage=0,stageLow=0;
 try{musPref=localStorage.getItem('db-mus')||'synth';}catch(e){}
-function extLoad(url,name){
-  if(!EXT.el){EXT.el=new Audio();EXT.el.loop=true;EXT.el.preload='auto';EXT.el.setAttribute('playsinline','');}
-  EXT.ok=false;EXT.name=name;
-  EXT.el.oncanplay=()=>{if(!EXT.ok){EXT.ok=true;musInfo();}};
-  EXT.el.onerror=()=>{EXT.ok=false;musInfo();};
-  EXT.el.src=url;EXT.el.load();
+function trLoad(i,url,name){
+  const t=TR[i];
+  if(!t.el){t.el=new Audio();t.el.loop=true;t.el.preload='auto';t.el.setAttribute('playsinline','');}
+  t.ok=false;t.name=name;
+  t.el.oncanplay=()=>{if(!t.ok){t.ok=true;musInfo();}};
+  t.el.onerror=()=>{t.ok=false;musInfo();};
+  if(t.url&&t.url.startsWith('blob:'))try{URL.revokeObjectURL(t.url);}catch(e){}
+  t.url=url;t.el.src=url;t.el.load();
 }
-function extRoute(){
-  if(EXT.node||!AU.ctx||!EXT.el)return;
-  try{EXT.node=AU.ctx.createMediaElementSource(EXT.el);EXT.gain=AU.ctx.createGain();EXT.node.connect(EXT.gain);EXT.gain.connect(AU.master);applyVol();}catch(e){}
+function trClear(i){
+  const t=TR[i];t.ok=false;t.name='';
+  if(t.el){try{t.el.pause();t.el.removeAttribute('src');t.el.load();}catch(e){}}
+  if(curTrack===i)curTrack=-1;
+  musInfo();
+}
+function trRoute(t){
+  if(t.node||!AU.ctx||!t.el)return;
+  try{t.node=AU.ctx.createMediaElementSource(t.el);t.gain=AU.ctx.createGain();t.gain.gain.value=0;t.node.connect(t.gain);t.gain.connect(AU.master);}catch(e){}
+}
+const anyTrack=()=>TR.some(t=>t.ok);
+const useExt=()=>musPref==='ext'&&anyTrack();
+const extVol=()=>sndMode===2?.7:0;
+function trackFor(st){for(let k=st;k>=0;k--)if(TR[k].ok)return k;for(let k=0;k<3;k++)if(TR[k].ok)return k;return -1;}
+function setG(t,v,fade){
+  if(t.gain&&AU.ctx){const g=t.gain.gain,n=AU.ctx.currentTime;g.cancelScheduledValues(n);g.setValueAtTime(g.value,n);g.linearRampToValueAtTime(v,n+Math.max(.02,fade));}
+  else if(t.el)t.el.muted=v===0;
 }
 function extUnlock(){
-  if(!EXT.el||EXT.unlocked||!EXT.ok)return;EXT.unlocked=true;extRoute();
-  EXT.el.muted=true;
-  const pr=EXT.el.play();
-  const done=()=>{if(!mus.ext)EXT.el.pause();EXT.el.muted=sndMode!==2&&!EXT.gain;};
-  if(pr&&pr.then)pr.then(done,done);else done();
+  if(extUnlocked||!anyTrack()||!AU.ctx)return;extUnlocked=true;
+  for(const t of TR){
+    if(!t.ok)continue;trRoute(t);
+    const pr=t.el.play();
+    const done=()=>{if(TR.indexOf(t)!==curTrack)t.el.pause();};
+    if(pr&&pr.then)pr.then(done,done);else done();
+  }
 }
-const useExt=()=>musPref==='ext'&&EXT.ok;
+function playTrack(i,fade){
+  for(let k=0;k<3;k++){
+    const t=TR[k];if(!t.el||!t.ok)continue;
+    if(k===i){
+      trRoute(t);
+      if(t.el.paused){try{t.el.currentTime=0;}catch(e){}const pr=t.el.play();if(pr&&pr.catch)pr.catch(()=>{});}
+      setG(t,extVol(),fade);
+    }else if(!t.el.paused){
+      setG(t,0,fade);const el=t.el,kk=k;
+      setTimeout(()=>{if(curTrack!==kk)el.pause();},fade*1000+80);
+    }
+  }
+  curTrack=i;
+}
+function stackH(){
+  if(!me)return 0;const g=me.b.grid;
+  for(let r=2;r<H;r++)if(g[r].some(v=>v))return H-r;
+  return 0;
+}
+function wantStage(){
+  const h=stackH();
+  if(finalTwo()||h>=16)return 2;
+  if(h>=12||(me&&me.b.pending>=4)||level()>=3)return 1;
+  return 0;
+}
+function musicTick(dt){
+  if(!mus.ext||!running)return;
+  const w=wantStage();
+  if(w>curStage){curStage=w;stageLow=0;}
+  else if(w<curStage){stageLow+=dt;if(stageLow>8000){curStage=w;stageLow=0;}}
+  else stageLow=0;
+  const tr=trackFor(curStage);
+  if(tr>=0&&tr!==curTrack)playTrack(tr,.8);
+  const t=TR[curTrack];
+  if(t&&t.el){const rate=Math.min(1.12,1+level()*.02);if(Math.abs(t.el.playbackRate-rate)>.01)t.el.playbackRate=rate;}
+}
 function musInfo(){
   for(const b of document.querySelectorAll('[data-mu]'))b.setAttribute('aria-pressed',String(b.dataset.mu===musPref));
-  $('musInfo').textContent=musPref==='ext'?(EXT.ok?'Memakai lagu: '+EXT.name:'Belum ada lagu. Pilih file MP3, atau taruh bgm.mp3 di folder websitemu.'):'Memakai musik arcade bawaan game.';
+  for(let i=0;i<3;i++){const e=$('mn'+i);e.textContent=TR[i].ok?TR[i].name:'Belum dipilih';e.classList.toggle('on',TR[i].ok);}
+  $('musInfo').textContent=musPref==='ext'
+    ?(anyTrack()?'Lagu otomatis berganti sesuai situasi. Slot yang kosong diganti slot sebelumnya.':'Pilih minimal lagu Normal. Lagu tersimpan di HP ini saja.')
+    :'Memakai musik arcade bawaan game.';
+}
+/* simpan file lagu di browser HP ini (IndexedDB) supaya tidak perlu pilih ulang */
+function idb(){return new Promise((ok,no)=>{try{const r=indexedDB.open('duelbalok',1);r.onupgradeneeded=()=>r.result.createObjectStore('music');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);}catch(e){no(e);}});}
+async function idbPut(k,v){const d=await idb();return new Promise((ok,no)=>{const tx=d.transaction('music','readwrite');tx.objectStore('music').put(v,k);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});}
+async function idbGet(k){const d=await idb();return new Promise((ok,no)=>{const q=d.transaction('music').objectStore('music').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});}
+async function idbDel(k){const d=await idb();return new Promise((ok,no)=>{const tx=d.transaction('music','readwrite');tx.objectStore('music').delete(k);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});}
+async function loadSavedMusic(){
+  const web=['bgm.mp3','bgm2.mp3','bgm3.mp3'];
+  for(let i=0;i<3;i++){
+    let v=null;try{v=await idbGet('s'+i);}catch(e){}
+    if(v&&v.blob)trLoad(i,URL.createObjectURL(v.blob),String(v.name||'lagu').slice(0,40));
+    else trLoad(i,web[i],web[i]+' (website)');
+  }
+  musInfo();
 }
 for(const ev of['touchend','click','keydown'])document.addEventListener(ev,audioInit,{capture:true,passive:true});
 function applyVol(){
   $('sndBtn').textContent=['♪ Off','♪ SFX','♪ On'][sndMode];
   if(!AU.ctx)return;
   AU.mus.gain.value=sndMode===2?.32:0;AU.sfx.gain.value=sndMode>=1?.75:0;
-  if(EXT.gain)EXT.gain.gain.value=sndMode===2?.7:0;
-  else if(EXT.el)EXT.el.muted=sndMode!==2;
+  if(mus.ext&&TR[curTrack])setG(TR[curTrack],extVol(),.1);
 }
 const mf=m=>440*Math.pow(2,(m-69)/12);
 function tone(f,dur,type,vol,when,dest,slide){
@@ -432,10 +524,9 @@ const mus={on:false,step:0,next:0,timer:0};
 function musStart(){
   if(mus.on)return;
   if(useExt()){
-    extRoute();mus.on=true;mus.ext=true;
-    try{EXT.el.currentTime=0;EXT.el.playbackRate=1;}catch(e){}
-    const pr=EXT.el.play();
-    if(pr&&pr.catch)pr.catch(()=>{mus.on=false;mus.ext=false;musStartSynth();});
+    mus.on=true;mus.ext=true;curStage=0;stageLow=0;curTrack=-1;
+    for(const t of TR)if(t.el){try{t.el.pause();t.el.currentTime=0;t.el.playbackRate=1;}catch(e){}}
+    playTrack(trackFor(0),.05);
     return;
   }
   musStartSynth();
@@ -445,7 +536,7 @@ function musStartSynth(){
   mus.on=true;mus.step=0;mus.next=AU.ctx.currentTime+.08;
   mus.timer=setInterval(musTick,25);
 }
-function musStop(){mus.on=false;clearInterval(mus.timer);if(mus.ext&&EXT.el)EXT.el.pause();mus.ext=false;}
+function musStop(){mus.on=false;clearInterval(mus.timer);if(mus.ext)for(const t of TR)if(t.el)t.el.pause();mus.ext=false;curTrack=-1;}
 function danger(){
   if(!me||!running)return false;const g=me.b.grid;
   let top=H;for(let r=2;r<H;r++)if(g[r].some(v=>v)){top=r;break;}
@@ -841,7 +932,7 @@ function frame(now){
     }
     for(const p of list)if(running)update(p.b,dt);
     $('lvl').textContent=level()+1;$('clock').textContent=fmt(elapsed);
-    if(mus.ext&&EXT.el){const rate=Math.min(1.3,1+level()*.03+(danger()?.08:0)+(finalTwo()?.05:0));if(Math.abs(EXT.el.playbackRate-rate)>.01)EXT.el.playbackRate=rate;}
+    musicTick(dt);
     if(online){stateT+=dt;if(stateT>=90){stateT=0;sendState();}}
   }
   for(const p of list)draw(p.b,p===me);
@@ -1053,10 +1144,12 @@ async function host(){
   try{await loadPeer();}catch(e){status('Gagal memuat PeerJS. Cek internet, atau buka game dari websitemu.');leaveOnline();return;}
   isHost=true;mySeat=0;lob={0:{name}};
   const code=newCode();
-  try{peer=new window.Peer(PEER_PREFIX+code);}catch(e){status('Browser ini tidak mendukung mode online.');leaveOnline();return;}
+  try{peer=new window.Peer(PEER_PREFIX+code,PEER_OPTS);}catch(e){status('Browser ini tidak mendukung mode online.');leaveOnline();return;}
   peer.on('open',()=>{$('codeTxt').textContent=code;inLobby=true;lobbyView(true);lobbyUpdate();});
   peer.on('connection',c=>{
-    c.on('open',()=>{
+    if(!running)status('Ada pemain yang mencoba masuk… menyambungkan.');
+    const slow=setTimeout(()=>{if(!c.open&&!running)status('Pemain gagal tersambung (jaringan memblokir). Coba semua HP pakai WiFi yang sama.');},20000);
+    c.on('open',()=>{clearTimeout(slow);
       if(running||countdown>0){sendC(c,{t:'full',why:'run'});setTimeout(()=>c.close(),400);return;}
       let seat=-1;for(let s=1;s<4;s++)if(!lob[s]&&!peers[s]){seat=s;break;}
       if(seat<0){sendC(c,{t:'full'});setTimeout(()=>c.close(),400);return;}
@@ -1085,10 +1178,15 @@ async function join(){
   $('hostBtn').disabled=true;$('joinBtn').disabled=true;status('Menghubungkan…');
   try{await loadPeer();}catch(e){status('Gagal memuat PeerJS. Cek internet, atau buka game dari websitemu.');leaveOnline();return;}
   isHost=false;
-  try{peer=new window.Peer();}catch(e){status('Browser ini tidak mendukung mode online.');leaveOnline();return;}
+  try{peer=new window.Peer(PEER_OPTS);}catch(e){status('Browser ini tidak mendukung mode online.');leaveOnline();return;}
+  clearTimeout(joinTimer);
+  joinTimer=setTimeout(()=>{if(!inLobby){status('Server online tidak menjawab. Cek koneksi internet lalu coba lagi.');leaveOnline();}},15000);
   peer.on('open',()=>{
+    status('Server OK. Menyambung ke host…');
+    clearTimeout(joinTimer);
+    joinTimer=setTimeout(()=>{if(!inLobby){status(FAIL_TIP);leaveOnline();}},20000);
     const c=peer.connect(PEER_PREFIX+code,{reliable:true});conn=c;
-    c.on('open',()=>{inLobby=true;lobbyView(true);send({t:'hello',name});status('Terhubung! Menunggu host memulai…');});
+    c.on('open',()=>{clearTimeout(joinTimer);inLobby=true;lobbyView(true);send({t:'hello',name});status('Terhubung! Menunggu host memulai…');});
     c.on('data',clientMsg);
     c.on('close',()=>{
       conn=null;
@@ -1098,6 +1196,7 @@ async function join(){
     });
   });
   peer.on('error',e=>{
+    clearTimeout(joinTimer);
     status(e&&e.type==='peer-unavailable'?'Kode room tidak ditemukan. Periksa lagi kodenya.':errText(e));
     leaveOnline();
   });
@@ -1140,7 +1239,7 @@ $('goBtn').addEventListener('click',()=>{audioInit();leaveOnline();startOffline(
 $('hostBtn').addEventListener('click',host);
 $('joinBtn').addEventListener('click',join);
 $('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')join();});
-$('cancelBtn').addEventListener('click',()=>{leaveOnline();status('');});
+$('cancelBtn').addEventListener('click',()=>{clearTimeout(joinTimer);leaveOnline();status('');});
 $('botChk').addEventListener('change',lobbyUpdate);
 $('startBtn').addEventListener('click',()=>{audioInit();hostStart();});
 $('copyBtn').addEventListener('click',()=>{
@@ -1165,14 +1264,20 @@ $('sndBtn').addEventListener('click',()=>{
 
 for(const b of document.querySelectorAll('[data-mu]'))b.addEventListener('click',()=>{
   musPref=b.dataset.mu;try{localStorage.setItem('db-mus',musPref);}catch(e){}
-  musInfo();if(musPref==='ext'&&!EXT.ok)$('musFile').click();
+  musInfo();
 });
-$('musFile').addEventListener('change',e=>{
-  const f=e.target.files&&e.target.files[0];if(!f)return;
+for(const inp of document.querySelectorAll('input[data-slot]'))inp.addEventListener('change',e=>{
+  const i=+inp.dataset.slot,f=inp.files&&inp.files[0];if(!f)return;
+  const name=f.name.replace(/\.[a-z0-9]+$/i,'').slice(0,40);
   musPref='ext';try{localStorage.setItem('db-mus','ext');}catch(e){}
-  EXT.unlocked=false;extLoad(URL.createObjectURL(f),f.name.slice(0,40));musInfo();
+  extUnlocked=false;trLoad(i,URL.createObjectURL(f),name);musInfo();
+  idbPut('s'+i,{blob:f,name}).catch(()=>{});
+  inp.value='';
 });
-extLoad('bgm.mp3','bgm.mp3 (dari website)');musInfo();
+for(const b of document.querySelectorAll('[data-clr]'))b.addEventListener('click',()=>{
+  const i=+b.dataset.clr;trClear(i);idbDel('s'+i).catch(()=>{});
+});
+musInfo();loadSavedMusic();
 $('nameIn').value=myName;
 buildArena([{seat:0,name:'Kamu'},{seat:1,name:'Komputer',bot:1}],0);
 for(const p of list)p.b.t=null;
